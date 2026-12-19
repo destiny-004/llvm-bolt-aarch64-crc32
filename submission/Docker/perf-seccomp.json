@@ -1,0 +1,39 @@
+{
+  "defaultAction": "SCMP_ACT_ERRNO",
+  "architectures": ["SCMP_ARCH_AARCH64"],
+  "syscalls": [
+    {
+      "names": [
+        "read","write","readv","writev","pread64","pwrite64","preadv","pwritev",
+        "close","openat","lseek","fcntl","ioctl","fstat","newfstatat","statx",
+        "faccessat","faccessat2","readlinkat","getdents64","getcwd","chdir","fchdir",
+        "mkdirat","renameat","renameat2","linkat","symlinkat","unlinkat","mknodat",
+        "fchmod","fchmodat","fchownat","fchown","getxattr","lgetxattr","fgetxattr",
+        "listxattr","llistxattr","flistxattr","fsetxattr","setxattr","lsetxattr",
+        "utimensat","umask","flock","fsync","fdatasync","fstatfs","statfs","sync",
+        "ftruncate","truncate","fallocate","fadvise64","sendfile","copy_file_range",
+        "pipe2","dup","dup3","poll","ppoll","pselect6","epoll_create1","epoll_ctl",
+        "epoll_pwait","eventfd2","signalfd4","timerfd_create","timerfd_settime",
+        "brk","mmap","mprotect","munmap","mremap","madvise","msync","mincore",
+        "mlock","munlock","get_mempolicy","futex","set_tid_address","set_robust_list",
+        "get_robust_list","rseq","membarrier","prlimit64","getrlimit","setrlimit",
+        "getrusage","times","nanosleep","clock_gettime","clock_getres","clock_nanosleep",
+        "gettimeofday","getitimer","setitimer","timer_create","timer_delete","timer_settime",
+        "rt_sigaction","rt_sigprocmask","rt_sigreturn","rt_sigsuspend","rt_sigpending",
+        "rt_sigtimedwait","sigaltstack","kill","tgkill","tkill","wait4","waitid","execve",
+        "getpid","getppid","gettid","getpgid","setpgid","setsid","getsid","exit","exit_group",
+        "getuid","geteuid","getgid","getegid","getresuid","getresgid","getgroups",
+        "getpriority","setpriority","sched_yield","sched_getaffinity","sched_setaffinity",
+        "sched_getparam","sched_getscheduler","sched_get_priority_max","sched_get_priority_min",
+        "getcpu","uname","sysinfo","getrandom","prctl","capget","capset",
+        "socket","socketpair","getsockopt","setsockopt","sendto","recvfrom","sendmsg","recvmsg",
+        "getsockname","getpeername","connect","bind","shutdown","perf_event_open"
+      ],
+      "action":"SCMP_ACT_ALLOW"
+    },
+    {"names":["clone"],"action":"SCMP_ACT_ALLOW","args":[
+      {"index":0,"value":2114060288,"valueTwo":0,"op":"SCMP_CMP_MASKED_EQ"}
+    ]},
+    {"names":["clone3"],"action":"SCMP_ACT_ERRNO","errnoRet":38}
+  ]
+}

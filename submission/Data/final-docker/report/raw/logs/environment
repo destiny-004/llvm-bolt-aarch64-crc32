@@ -1,0 +1,5 @@
+Linux a661466bbd15 6.6.0-145.1.22.159.oe2403sp1.aarch64 #1 SMP Wed Aug 19 18:29:15 CST 2026 aarch64 aarch64 aarch64 GNU/Linux
+perf version 6.6.0-145.1.22.159.oe2403sp1.aarch64
+CPU=289 COST_CPU=275
+Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 sve asimdfhm dit uscat ilrcpc flagm ssbs sb dcpodp flagm2 frint svei8mm svef32mm svef64mm svebf16 i8mm bf16 dgh rng ecv
+b053cccd3cc79ff7438f771bf85dfd6bbc064af8ef65c84465d49cb67ae24cc5  checksums

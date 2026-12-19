@@ -1,0 +1,39 @@
+{
+  "original": {
+    "file": 74408,
+    "text": 1748,
+    "cold": 0,
+    "sha256": "094f265e34fa0dc2d6d54b942da1dce1e70e7f1fb393d4f3f4fe5320e8f32e37"
+  },
+  "off": {
+    "file": 6300400,
+    "text": 1012,
+    "cold": 680,
+    "sha256": "40e7df65f91caaa8477226ab5b87752618bca6ef088b0fc0fd621323007ecdec",
+    "bolt_ns": 83158895,
+    "peak_kib": 53888
+  },
+  "on": {
+    "file": 6300400,
+    "text": 944,
+    "cold": 680,
+    "sha256": "d10eefce2d1f6d6e8da2e2854537a6648a78b2eb25a99eecd4cd0d9424c458f8",
+    "bolt_ns": 96104898,
+    "byte": 0,
+    "slice8": 1,
+    "cpu": 1,
+    "hits_train": 16394,
+    "bytes_removed": 124,
+    "no_profile_functions": 12,
+    "cold_blocks": 57,
+    "unsafe_instructions": 0,
+    "pattern": 0,
+    "base": 0,
+    "table": 0,
+    "live": 0,
+    "decode": 0,
+    "pass_ns": 12606003,
+    "peak_kib": 53948,
+    "same_alloc": false
+  }
+}

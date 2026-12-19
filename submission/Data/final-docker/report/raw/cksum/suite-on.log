@@ -1,0 +1,18 @@
+make[1]: Entering directory '/output/lab/study/scratch/corecheck.LaXXJD'
+PASS: tests/cksum/cksum-raw.sh
+PASS: tests/cksum/cksum-c.sh
+PASS: tests/cksum/cksum-a.sh
+PASS: tests/cksum/cksum.sh
+PASS: tests/cksum/cksum-base64.pl
+============================================================================
+Testsuite summary for GNU coreutils 9.7
+============================================================================
+# TOTAL: 5
+# PASS:  5
+# SKIP:  0
+# XFAIL: 0
+# FAIL:  0
+# XPASS: 0
+# ERROR: 0
+============================================================================
+make[1]: Leaving directory '/output/lab/study/scratch/corecheck.LaXXJD'

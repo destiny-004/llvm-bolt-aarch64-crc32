@@ -1,0 +1,631 @@
+diff --git a/bolt/lib/Passes/CMakeLists.txt b/bolt/lib/Passes/CMakeLists.txt
+index a7514d4be..c487e707c 100644
+--- a/bolt/lib/Passes/CMakeLists.txt
++++ b/bolt/lib/Passes/CMakeLists.txt
+@@ -1,4 +1,5 @@
+ add_llvm_library(LLVMBOLTPasses
++  AArch64CRCTable.cpp
+   AArch64RelaxationPass.cpp
+   Aligner.cpp
+   AllocCombiner.cpp
+diff --git a/bolt/lib/Rewrite/BinaryPassManager.cpp b/bolt/lib/Rewrite/BinaryPassManager.cpp
+index 9bc3f1b62..f947e8432 100644
+--- a/bolt/lib/Rewrite/BinaryPassManager.cpp
++++ b/bolt/lib/Rewrite/BinaryPassManager.cpp
+@@ -8,6 +8,7 @@
+ 
+ #include "bolt/Rewrite/BinaryPassManager.h"
+ #include "bolt/Passes/AArch64RelaxationPass.h"
++#include "bolt/Passes/AArch64CRCTable.h"
+ #include "bolt/Passes/Aligner.h"
+ #include "bolt/Passes/AllocCombiner.h"
+ #include "bolt/Passes/AsmDump.h"
+@@ -77,6 +78,11 @@ static cl::opt<bool> JTFootprintReductionFlag(
+              "instructions at jump sites"),
+     cl::cat(BoltOptCategory));
+ 
++static cl::opt<bool> AArch64CRCTableFlag(
++    "aarch64-fold-crc-table",
++    cl::desc("fold hot read-only CRC lookups (requires target CPU +crc)"),
++    cl::init(false), cl::cat(BoltOptCategory));
++
+ cl::opt<bool>
+     KeepNops("keep-nops",
+              cl::desc("keep no-op instructions. By default they are removed."),
+@@ -372,9 +378,12 @@ Error BinaryFunctionPassManager::runPasses() {
+ Error BinaryFunctionPassManager::runAllPasses(BinaryContext &BC) {
+   BinaryFunctionPassManager Manager(BC);
+ 
+-  if (BC.isAArch64())
++  if (BC.isAArch64()) {
++    Manager.registerPass(std::make_unique<AArch64CRCTable>(),
++                         opts::AArch64CRCTableFlag);
+     Manager.registerPass(
+         std::make_unique<PointerAuthCFIAnalyzer>(PrintPAuthCFIAnalyzer));
++  }
+ 
+   Manager.registerPass(
+       std::make_unique<EstimateEdgeCounts>(PrintEstimateEdgeCounts));
+diff --git a/bolt/include/bolt/Passes/AArch64CRCTable.h b/bolt/include/bolt/Passes/AArch64CRCTable.h
+new file mode 100644
+index 000000000..5bae896d6
+--- /dev/null
++++ b/bolt/include/bolt/Passes/AArch64CRCTable.h
+@@ -0,0 +1,29 @@
++//===- AArch64CRCTable.h - Fold hot CRC tables -*- C++ -*-===//
++//
++// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++//
++//===----------------------------------------------------------------------===//
++
++#ifndef BOLT_PASSES_AARCH64CRCTABLE_H
++#define BOLT_PASSES_AARCH64CRCTABLE_H
++
++#include "bolt/Passes/BinaryPasses.h"
++
++namespace llvm {
++namespace bolt {
++
++class AArch64CRCTable : public BinaryFunctionPass {
++public:
++  AArch64CRCTable() : BinaryFunctionPass(false) {}
++
++  const char *getName() const override { return "aarch64-crc-table"; }
++
++  Error runOnFunctions(BinaryContext &BC) override;
++};
++
++} // namespace bolt
++} // namespace llvm
++
++#endif
+diff --git a/bolt/lib/Passes/AArch64CRCTable.cpp b/bolt/lib/Passes/AArch64CRCTable.cpp
+new file mode 100644
+index 000000000..b1eda22ae
+--- /dev/null
++++ b/bolt/lib/Passes/AArch64CRCTable.cpp
+@@ -0,0 +1,485 @@
++//===- AArch64CRCTable.cpp - Fold verified CRC tables ---------------------===//
++//
++// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++//
++//===----------------------------------------------------------------------===//
++
++#include "bolt/Passes/AArch64CRCTable.h"
++#include "bolt/Core/BinaryContext.h"
++#include "bolt/Core/MCPlus.h"
++#include "llvm/ADT/SmallPtrSet.h"
++#include "llvm/MC/MCDisassembler/MCDisassembler.h"
++#include "llvm/Support/CommandLine.h"
++#include "llvm/Support/Endian.h"
++
++#include <chrono>
++#if defined(__linux__) && defined(__aarch64__)
++#include <asm/hwcap.h>
++#include <sys/auxv.h>
++#endif
++
++using namespace llvm;
++namespace opts {
++extern cl::OptionCategory BoltOptCategory;
++static cl::opt<uint64_t> CRCMinCount("aarch64-crc-min-count", cl::init(1000),
++                                     cl::desc("minimum hot CRC loop count"),
++                                     cl::cat(BoltOptCategory));
++static cl::opt<bool>
++    CRCByte("aarch64-crc-byte", cl::init(true),
++            cl::desc("Enable byte-table replacement within the CRC pass"),
++            cl::cat(BoltOptCategory));
++static cl::opt<bool>
++    CRCSlice("aarch64-crc-slice8", cl::init(true),
++             cl::desc("Enable slicing-by-eight within the CRC pass"),
++             cl::cat(BoltOptCategory));
++} // namespace opts
++
++namespace llvm::bolt {
++namespace {
++// Native deployment only. The kernel exposes the common ISA feature set;
++// never infer support from the build host's compiler flags.
++bool hasNativeCRC() {
++#if defined(__linux__) && defined(__aarch64__) && defined(HWCAP_CRC32)
++  return (getauxval(AT_HWCAP) & HWCAP_CRC32) != 0;
++#else
++  return false;
++#endif
++}
++enum class Rejection { Pattern, Base, Table, Live, Decode };
++using Word = uint32_t;
++unsigned rd(Word W) { return W & 31; }
++unsigned rn(Word W) { return (W >> 5) & 31; }
++unsigned rm(Word W) { return (W >> 16) & 31; }
++unsigned imm(Word W) { return (W >> 10) & 4095; }
++
++// Verify every entry, including the upper halves of 64-bit entries.
++bool validTable(BinaryContext &BC, uint64_t Addr, unsigned Width,
++                unsigned Rows) {
++  auto S = BC.getSectionForAddress(Addr);
++  if (Addr % Width || !S || S->isWritable() || !S->isAllocatable())
++    return false;
++  uint64_t Off = Addr - S->getAddress();
++  StringRef Data = S->getContents();
++  if (Off > Data.size() || Data.size() - Off < Rows * 256 * Width)
++    return false;
++  // Reject any relocation overlapping the table, including unaligned ones.
++  auto Overlap = [&](const Relocation &Rel) {
++    return Rel.Offset < Off + Rows * 256 * Width && Rel.Offset + 8 > Off;
++  };
++  if (llvm::any_of(S->relocations(), Overlap) ||
++      llvm::any_of(S->dynamicRelocations(), Overlap))
++    return false;
++  for (unsigned I = 0; I < 256; ++I) {
++    Word V = I;
++    for (unsigned R = 0; R < Rows; ++R) {
++      for (int B = 0; B < 8; ++B)
++        V = (V >> 1) ^ ((V & 1) ? 0xedb88320U : 0);
++      uint64_t Pos = Off + (256 * R + I) * Width;
++      const char *P = Data.data() + Pos;
++      if (support::endian::read32le(P) != V ||
++          (Width == 8 && support::endian::read32le(P + 4)))
++        return false;
++    }
++  }
++  return true;
++}
++
++// All reaching definitions must materialize the same table using ADRP+ADD.
++// Check the register against all intervening definitions (including aliases).
++bool tableBase(BinaryContext &BC, BinaryBasicBlock &BB, MCPhysReg Reg,
++               unsigned R, unsigned Width, unsigned Rows, Rejection &Reason) {
++  Reason = Rejection::Base;
++  if (BB.isEntryPoint() || BB.pred_size() != 2 || R >= 29)
++    return false;
++  BinaryBasicBlock *Pre = nullptr;
++  for (auto *P : BB.predecessors())
++    if (P != &BB) {
++      if (Pre)
++        return false;
++      Pre = P;
++    }
++  if (!Pre || Pre->getEndOffset() != BB.getInputOffset())
++    return false;
++  auto Data = BB.getFunction()->getData();
++  if (!Data || Pre->getEndOffset() > Data->size())
++    return false;
++  auto Changes = [&](const MCInst &Inst) {
++    BitVector Def(BC.MRI->getNumRegs());
++    BC.MIB->getClobberedRegs(Inst, Def);
++    return BC.MIB->isCall(Inst) || Def.test(Reg);
++  };
++  for (auto &Inst : BB)
++    if (Changes(Inst))
++      return false;
++  // A loop may be nested inside an I/O loop. Walk backwards to a
++  // definition on every path, rejecting unknown entries and clobbers.
++  SmallVector<BinaryBasicBlock *, 8> Work{Pre};
++  SmallPtrSet<BinaryBasicBlock *, 16> Seen;
++  uint64_t Base = 0;
++  bool Ready = false;
++  while (!Work.empty()) {
++    auto *P = Work.pop_back_val();
++    if (!Seen.insert(P).second)
++      continue;
++    if (Seen.size() > 32 || P->getEndOffset() > Data->size())
++      return false;
++    unsigned Offset = P->getInputOffset();
++    bool Page = false, Defined = false, Unknown = false;
++    uint64_t Candidate = 0;
++    for (auto &Inst : *P) {
++      if (BC.MIB->isCFI(Inst))
++        continue;
++      if (Offset + 4ULL > Data->size())
++        return false;
++      Word W = support::endian::read32le(Data->data() + Offset);
++      auto Name = BC.MII->getName(Inst.getOpcode());
++      if ((W & 0x9f00001f) == (0x90000000 | R) && Name == "ADRP" &&
++          Inst.getOperand(0).getReg() == Reg) {
++        uint64_t Delta =
++            SignExtend64<21>(((W >> 29) & 3) | ((W >> 3) & 0x1ffffc));
++        Candidate = ((BB.getFunction()->getAddress() + Offset) & ~4095ULL) +
++                    (Delta << 12);
++        Page = true;
++        Defined = false;
++        Unknown = true;
++      } else if (Page && (W & 0xffc003ff) == (0x91000000 | R | (R << 5)) &&
++                 Name == "ADDXri" && Inst.getOperand(0).getReg() == Reg &&
++                 Inst.getOperand(1).getReg() == Reg) {
++        Candidate += imm(W);
++        Page = false;
++        Defined = true;
++        Unknown = false;
++      } else if (Changes(Inst) &&
++                 !(R >= 19 && Name == "BL" && !BC.MIB->isTailCall(Inst))) {
++        Page = Defined = false;
++        Unknown = true;
++      }
++      Offset += 4;
++    }
++    if (Unknown || Offset != P->getEndOffset())
++      return false;
++    if (Defined) {
++      if (Ready && Base != Candidate)
++        return false;
++      Base = Candidate;
++      Ready = true;
++      continue;
++    }
++    if (P->isEntryPoint() || !P->pred_size() || P->isLandingPad())
++      return false;
++    for (auto *Pred : P->predecessors())
++      Work.push_back(Pred);
++  }
++  if (!Ready)
++    return false;
++  Reason = Rejection::Table;
++  if (!validTable(BC, Base, Width, Rows))
++    return false;
++  Reason = Rejection::Pattern;
++  return true;
++}
++
++bool decode(BinaryContext &BC, Word W, MCInst &Inst) {
++  uint8_t Bytes[4];
++  support::endian::write32le(Bytes, W);
++  uint64_t Size;
++  return BC.DisAsm->getInstruction(Inst, Size, Bytes, 0, nulls()) ==
++             MCDisassembler::Success &&
++         Size == 4;
++}
++
++// T[x & 255] == CRC32B(0,x). Keep the final shift/XOR intact: a 64-bit
++// accumulator need not be zero-extended. If the index survives, preserve it.
++bool foldByte(BinaryContext &BC, BinaryBasicBlock &BB, ArrayRef<Word> W,
++              Rejection &Reason) {
++  if ((W.size() != 7 && W.size() != 8) || (W[2] & 0xfffffc00) != 0x92401c00 ||
++      (W[3] & 0xbfe0fc00) != 0xb8607800 || rd(W[2]) != rm(W[3]) ||
++      rd(W[2]) == 31 || rd(W[3]) == 31 || rn(W[2]) == 31)
++    return false;
++  auto Mask = std::next(BB.begin(), 2), Load = std::next(Mask);
++  if (!tableBase(BC, BB, Load->getOperand(1).getReg(), rn(W[3]),
++                 (W[3] >> 30) == 3 ? 8 : 4, 1, Reason))
++    return false;
++  MCInst CRC;
++  bool Kill = rd(W[2]) == rd(W[3]);
++  unsigned Src = Kill ? rn(W[2]) : rd(W[2]);
++  Reason = Rejection::Decode;
++  if (!decode(BC, 0x1ac043e0 | (Src << 16) | rd(W[3]), CRC))
++    return false;
++  *Load = CRC;
++  if (Kill)
++    BB.eraseInstruction(Mask);
++  return true;
++}
++
++// Only scratch registers that are dead on every exit may be eliminated.
++// At a normal AAPCS64 C return X0/X1 may carry results. A call to the
++// checked memcpy PLT entry consumes X0-X3 and kills caller-saved scratch.
++bool deadOnExit(BinaryContext &BC, BinaryBasicBlock &BB, BitVector Dirty,
++                unsigned Depth = 0) {
++  if (Depth > 6)
++    return false;
++  for (auto &Inst : BB) {
++    if (BC.MIB->isCFI(Inst))
++      continue;
++    if (BC.MIB->isTailCall(Inst) || BC.MIB->isIndirectBranch(Inst))
++      return false;
++    if (BC.MIB->isCall(Inst)) {
++      if (BC.MII->getName(Inst.getOpcode()) != "BL")
++        return false;
++      auto *S = BC.MIB->getTargetSymbol(Inst);
++      if (!S || S->getName() != "__memcpy_chk@PLT")
++        return false;
++      for (unsigned I = 1; I < Dirty.size(); ++I)
++        if (Dirty[I] && BC.MRI->getEncodingValue(I) < 4)
++          return false;
++      return true;
++    }
++    BitVector Read(Dirty.size()), Def(Dirty.size());
++    BC.MIB->getUsedRegs(Inst, Read);
++    if (Read.anyCommon(Dirty))
++      return false;
++    if (BC.MIB->isReturn(Inst)) {
++      if (BC.MII->getName(Inst.getOpcode()) != "RET")
++        return false;
++      for (unsigned I = 1; I < Dirty.size(); ++I)
++        if (Dirty[I] && BC.MRI->getEncodingValue(I) < 2)
++          return false;
++      return true;
++    }
++    BC.MIB->getClobberedRegs(Inst, Def);
++    Dirty.reset(Def);
++    if (Dirty.none())
++      return true;
++  }
++  if (BB.succ_empty())
++    return false;
++  for (auto *Succ : BB.successors())
++    if (!deadOnExit(BC, *Succ, Dirty, Depth + 1))
++      return false;
++  return true;
++}
++
++// Interpret the extraction, address arithmetic and XOR reduction as a
++// straight-line dataflow graph. A bit in Terms denotes one verified row.
++bool foldSlice(BinaryContext &BC, BinaryBasicBlock &BB, ArrayRef<Word> W,
++               Rejection &Reason) {
++  if (W.size() < 14 || W.size() > 48 || BB.succ_size() != 2 ||
++      (W[0] & 0xffe0fc00) != 0xf8606800 || // LDR Xdata,[Xptr,Xpos]
++      (W[1] & 0xffe0ffe0) != 0x2a0003e0 || // MOV Wmix,Wcrc
++      (W[2] & 0xfffffc00) != 0x91002000 || // ADD Xpos,Xpos,8
++      (W[3] & 0xffe0fc00) != 0xca000000 || // EOR Xmix,Xmix,Xdata
++      (W[W.size() - 2] & 0xffe0fc1f) != 0xeb00001f ||
++      (W.back() & 0xff000010) != 0x54000000)
++    return false;
++  unsigned Data = rd(W[0]), Mix = rd(W[1]), CRC = rm(W[1]), Pos = rm(W[0]);
++  unsigned Limit = rn(W[W.size() - 2]), Ptr = rn(W[0]);
++  if (Data >= 18 || Mix >= 18 || CRC >= 29 || Pos >= 29 || Limit >= 29 ||
++      Ptr >= 29 || rd(W[2]) != Pos || rn(W[2]) != Pos || rd(W[3]) != Mix ||
++      rn(W[3]) != Mix || rm(W[3]) != Data || rm(W[W.size() - 2]) != Pos ||
++      Data == Mix)
++    return false;
++  for (unsigned R : {Ptr, Pos, Limit, CRC})
++    if (R == Mix || R == Data)
++      return false;
++  if (CRC == Ptr || CRC == Pos || CRC == Limit || Pos == Ptr || Pos == Limit)
++    return false;
++  struct Value {
++    bool Input = false;
++    int Byte = -1;
++    unsigned Row = 0, Terms = 0;
++  } V[32];
++  V[Mix].Input = true;
++  BitVector Dirty(BC.MRI->getNumRegs());
++  // Track each W/X independently. Tuple registers alias several GPRs
++  // and would spuriously make two distinct registers overlap.
++  auto Mark = [&](unsigned R) {
++    for (unsigned J = 1; J < Dirty.size(); ++J) {
++      StringRef Name = BC.MRI->getName(J);
++      if (Name == ("X" + std::to_string(R)) ||
++          Name == ("W" + std::to_string(R)))
++        Dirty.set(J);
++    }
++  };
++  bool Checked = false;
++  unsigned Table = 31;
++  for (unsigned I = 4; I < W.size() - 2; ++I) {
++    Word X = W[I];
++    unsigned D = rd(X), A = rn(X), B = rm(X);
++    Value Out;
++    bool Last = I == W.size() - 3;
++    if (Last ? D != CRC
++             : (D >= 18 || D == Pos || D == Limit || D == Ptr || D == CRC))
++      return false;
++    if ((X & 0xfffffc00) == 0x92401c00 && V[A].Input) {
++      Out.Byte = 0;
++    } else if (((X & 0xffc00000) == 0xd3400000 ||
++                (X & 0xfffffc00) == 0x53187c00) &&
++               V[A].Input) {
++      unsigned Shift = (X >> 16) & 63;
++      if (Shift % 8 || ((X >> 10) & 63) != Shift + 7)
++        return false;
++      Out.Byte = Shift / 8;
++    } else if ((X & 0xffc00000) == 0x91000000 && V[A].Byte >= 0 &&
++               imm(X) % 256 == 0 && imm(X) <= 1792) {
++      Out = V[A];
++      Out.Row += imm(X) / 256;
++    } else if ((X & 0xffe0fc00) == 0xb8607800 && V[B].Byte >= 0 &&
++               V[B].Row == 7U - V[B].Byte) {
++      if (!Checked) {
++        Table = A;
++        auto &Load = *std::next(BB.begin(), I);
++        if (!tableBase(BC, BB, Load.getOperand(1).getReg(), Table, 4, 8,
++                       Reason))
++          return false;
++        Checked = true;
++      }
++      if (A != Table)
++        return false;
++      Out.Terms = 1U << V[B].Byte;
++    } else if ((X & 0xffe0fc00) == 0x4a000000 && V[A].Terms && V[B].Terms) {
++      Out.Terms = V[A].Terms ^ V[B].Terms;
++    } else
++      return false;
++    V[D] = Out;
++    if (!Last)
++      Mark(D);
++  }
++  if (V[CRC].Terms != 255)
++    return false;
++  Mark(Mix);
++  Reason = Rejection::Live;
++  for (auto *Succ : BB.successors())
++    if (Succ != &BB && !deadOnExit(BC, *Succ, Dirty))
++      return false;
++  MCInst HW;
++  Reason = Rejection::Decode;
++  if (!decode(BC, 0x9ac04c00 | (Data << 16) | (CRC << 5) | CRC, HW))
++    return false;
++  *std::next(BB.begin()) = HW;
++  for (unsigned I = 3; I < W.size() - 2; ++I)
++    BB.eraseInstruction(std::next(BB.begin(), 3));
++  return true;
++}
++
++} // namespace
++
++Error AArch64CRCTable::runOnFunctions(BinaryContext &BC) {
++  if (!BC.isAArch64() || !BC.isELF())
++    return Error::success();
++  auto Start = std::chrono::steady_clock::now();
++  const bool CPU = hasNativeCRC();
++  uint64_t Byte = 0, Slice = 0, Unprofiled = 0, Cold = 0, Invalid = 0;
++  uint64_t Pattern = 0, Base = 0, Table = 0, Live = 0, Decode = 0;
++  uint64_t Dynamic = 0, Saved = 0;
++  if (CPU && (opts::CRCByte || opts::CRCSlice)) {
++    for (auto &[Address, BF] : BC.getBinaryFunctions()) {
++      if (!BF.hasValidProfile()) {
++        ++Unprofiled;
++        continue;
++      }
++      if (!shouldOptimize(BF) || BF.requiresPreciseAddressMap())
++        continue;
++      auto Data = BF.getData();
++      if (!Data)
++        continue;
++      for (BinaryBasicBlock &BB : BF) {
++        if (!BB.hasProfile() ||
++            BB.getKnownExecutionCount() < opts::CRCMinCount) {
++          ++Cold;
++          continue;
++        }
++        if (BB.pred_size() != 2 || BB.getEndOffset() > Data->size() ||
++            BB.getInputOffset() + 4ULL * BB.size() != BB.getEndOffset())
++          continue;
++        if (BB.size() < 7 || BB.size() > 48)
++          continue;
++        bool Self = false;
++        for (auto *P : BB.predecessors())
++          Self |= P == &BB;
++        if (!Self)
++          continue;
++        SmallVector<Word, 40> Words;
++        for (MCInst &Inst : BB) {
++          if (BC.MIB->isPseudo(Inst) || BC.MIB->getInstLabel(Inst))
++            break;
++          Word W = support::endian::read32le(
++              Data->data() + BB.getInputOffset() + 4 * Words.size());
++          MCInst Check;
++          if (!decode(BC, W, Check) || Check.getOpcode() != Inst.getOpcode())
++            break;
++          // Only the loop-closing branch may have a symbolic target. Check
++          // actual operands as well as opcodes before using original bytes.
++          if (!BC.MIB->isBranch(Inst)) {
++            if (Check.getNumOperands() != MCPlus::getNumPrimeOperands(Inst))
++              break;
++            bool Same = true;
++            for (unsigned I = 0; I < Check.getNumOperands(); ++I) {
++              auto &A = Inst.getOperand(I);
++              auto &B = Check.getOperand(I);
++              Same &= (A.isReg() && B.isReg() && A.getReg() == B.getReg()) ||
++                      (A.isImm() && B.isImm() && A.getImm() == B.getImm());
++            }
++            if (!Same)
++              break;
++            for (unsigned I = Check.getNumOperands() + 1;
++                 I < Inst.getNumOperands(); ++I) {
++              auto Tag = BC.MIB->getAnnotationAtOpIndex(Inst, I);
++              if (!Tag || (*Tag != MCPlus::MCAnnotation::kOffset &&
++                           *Tag != MCPlus::MCAnnotation::kSize))
++                Same = false;
++            }
++            if (!Same)
++              break;
++          }
++          Words.push_back(W);
++        }
++        if (Words.size() != BB.size()) {
++          ++Invalid;
++          continue;
++        }
++        Rejection Reason = Rejection::Pattern;
++        if (opts::CRCByte && foldByte(BC, BB, Words, Reason))
++          ++Byte;
++        else if (opts::CRCSlice && foldSlice(BC, BB, Words, Reason))
++          ++Slice;
++        else {
++          switch (Reason) {
++          case Rejection::Pattern:
++            ++Pattern;
++            break;
++          case Rejection::Base:
++            ++Base;
++            break;
++          case Rejection::Table:
++            ++Table;
++            break;
++          case Rejection::Live:
++            ++Live;
++            break;
++          case Rejection::Decode:
++            ++Decode;
++            break;
++          }
++          continue;
++        }
++        Dynamic += BB.getKnownExecutionCount();
++        Saved += 4 * (Words.size() - BB.size());
++      }
++    }
++  }
++  auto Elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
++                     std::chrono::steady_clock::now() - Start)
++                     .count();
++  BC.outs() << "BOLT-INFO: CRC folded byte=" << Byte << " slice8=" << Slice
++            << " cpu=" << CPU << " hits_train=" << Dynamic
++            << " bytes_removed=" << Saved
++            << " no_profile_functions=" << Unprofiled << " cold_blocks=" << Cold
++            << " unsafe_instructions=" << Invalid << " pattern=" << Pattern
++            << " base=" << Base << " table=" << Table << " live=" << Live
++            << " decode=" << Decode << " pass_ns=" << Elapsed << "\n";
++  return Error::success();
++}
++} // namespace llvm::bolt
+diff --git a/bolt/test/AArch64/crc-table.s b/bolt/test/AArch64/crc-table.s
+new file mode 100644
+index 000000000..bac641e71
+--- /dev/null
++++ b/bolt/test/AArch64/crc-table.s
+@@ -0,0 +1,51 @@
++## The native feature gate must control hot substitution. The cold loop and
++## disabled byte mode must not change on any build host.
++# RUN: %clang %cflags -Wl,-q -no-pie %s -o %t.exe
++# RUN: echo "0 [unknown] 0 1 probe 0 0 1" > %t.fdata
++# RUN: echo "1 probe 20 1 probe 8 0 2000" >> %t.fdata
++# RUN: echo "1 probe 20 1 probe 24 0 1" >> %t.fdata
++# RUN: llvm-bolt %t.exe -o %t.hot --data=%t.fdata --aarch64-fold-crc-table | FileCheck %s --check-prefix=HOT
++# RUN: llvm-bolt %t.exe -o %t.cold --data=%t.fdata --aarch64-fold-crc-table --aarch64-crc-min-count=3000 | FileCheck %s --check-prefix=SKIP
++# RUN: llvm-bolt %t.exe -o %t.skip --data=%t.fdata --aarch64-fold-crc-table --aarch64-crc-byte=false | FileCheck %s --check-prefix=SKIP
++# RUN: llvm-objdump -d --disassemble-symbols=probe %t.cold | FileCheck %s --check-prefix=KEEP
++
++# HOT: CRC folded byte=[[N:[01]]] slice8=0 cpu=[[N]]
++# SKIP: CRC folded byte=0 slice8=0
++# KEEP: and
++# KEEP-NEXT: ldr
++  .text
++  .globl _start
++  .type _start,%function
++_start:
++  bl probe
++  ret
++  .size _start, .-_start
++  .globl probe
++  .type probe,%function
++probe:
++  adrp x4, table
++  add x4, x4, :lo12:table
++.Lloop:
++  ldrb w1,[x0],#1
++  eor w1,w1,w2
++  and x1,x1,#255
++  ldr x1,[x4,x1,lsl #3]
++  eor x2,x1,x2,lsr #8
++  cmp x0,x3
++  b.ne .Lloop
++  ret
++  .size probe, .-probe
++  .section .rodata,"a",%progbits
++  .p2align 3
++  .type table,%object
++table:
++  .set i,0
++  .rept 256
++    .set v,i
++    .rept 8
++      .set v,(v >> 1) ^ ((0 - (v & 1)) & 0xedb88320)
++    .endr
++    .quad v
++    .set i,i+1
++  .endr
++  .size table, .-table

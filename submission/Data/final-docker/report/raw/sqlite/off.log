@@ -1,0 +1,34 @@
+bin/llvm-bolt-main bin/sqlite --data=profiles/sqlite.fdata --reorder-blocks=ext-tsp --reorder-functions=cdsort --split-functions --split-all-cold --no-threads -o results/sqlite/off
+BOLT-INFO: Target architecture: aarch64
+BOLT-INFO: BOLT version: 51c50a79a2725afab4d3dd1a224f7180305a7f5f
+BOLT-INFO: first alloc address is 0x400000
+BOLT-INFO: creating new program header table at address 0x600000, offset 0x200000
+BOLT-WARNING: debug info will be stripped from the binary. Use -update-debug-sections to keep it.
+BOLT-INFO: enabling relocation mode
+BOLT-INFO: enabling lite mode
+BOLT-INFO: pre-processing profile using branch profile reader
+BOLT-INFO: number of removed linker-inserted veneers: 0
+BOLT-INFO: 657 out of 1654 functions in the binary (39.7%) have non-empty execution profile
+BOLT-INFO: 14 functions with profile could not be optimized
+BOLT-INFO: profile for 1 objects was ignored
+BOLT-INFO: profile quality metrics for the hottest 657 functions (reporting top 5% values): function CFG discontinuity 0.00%; call graph flow conservation gap 0.00%; CFG flow conservation gap 0.00% (weighted) 0.00% (worst); exception handling usage 0.00% (of total BBEC) 0.00% (of total InvokeEC)
+BOLT-INFO: removed 156 empty blocks
+BOLT-INFO: basic block reordering modified layout of 526 functions (80.06% of profiled, 30.33% of total)
+BOLT-INFO: 3 Functions were reordered by LoopInversionPass
+BOLT-INFO: relaxing branches for compact code model (<128MB)
+BOLT-INFO: starting clustered relaxation pass
+BOLT-INFO: built 1 function fragment cluster(s)
+BOLT-INFO: cluster: 0
+BOLT-INFO:   1243 fragment(s)
+BOLT-INFO:   511328 estimated bytes without thunks
+BOLT-INFO:   3540 thunk bytes
+BOLT-INFO: relaxed 1528 calls with long thunks
+BOLT-INFO: 295 long thunks created
+BOLT-INFO: 1233 long thunks reused
+BOLT-INFO: rewritten pac-ret DWARF info in 0 out of 1734 functions (0.00%).
+BOLT-INFO: padding code to 0xa00000 to accommodate hot text
+BOLT-INFO: patched build-id (flipped first and last bits)
+BOLT-INFO: setting _end to 0xa361d0
+BOLT-INFO: setting __hot_start to 0x800000
+BOLT-INFO: setting __hot_end to 0x84350c
+peak_kib=126908

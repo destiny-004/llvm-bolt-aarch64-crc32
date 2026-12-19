@@ -1,0 +1,33 @@
+bin/llvm-bolt bin/cksfv --data=profiles/cksfv.fdata --reorder-blocks=ext-tsp --reorder-functions=cdsort --split-functions --split-all-cold --no-threads --aarch64-fold-crc-table -o results/cksfv/on
+BOLT-INFO: Target architecture: aarch64
+BOLT-INFO: BOLT version: 51c50a79a2725afab4d3dd1a224f7180305a7f5f
+BOLT-INFO: first alloc address is 0x400000
+BOLT-INFO: creating new program header table at address 0x600000, offset 0x200000
+BOLT-INFO: enabling relocation mode
+BOLT-INFO: enabling lite mode
+BOLT-INFO: pre-processing profile using branch profile reader
+BOLT-INFO: CRC folded byte=1 slice8=0 cpu=1 hits_train=1048589 bytes_removed=0 no_profile_functions=55 cold_blocks=113 unsafe_instructions=0 pattern=0 base=0 table=0 live=0 decode=0 pass_ns=83845
+BOLT-INFO: number of removed linker-inserted veneers: 0
+BOLT-INFO: 13 out of 23 functions in the binary (56.5%) have non-empty execution profile
+BOLT-INFO: 3 functions with profile could not be optimized
+BOLT-INFO: profile for 1 objects was ignored
+BOLT-INFO: profile quality metrics for the hottest 13 functions (reporting top 5% values): function CFG discontinuity 0.00%; call graph flow conservation gap 100.00%; CFG flow conservation gap 0.00% (weighted) 0.00% (worst); exception handling usage 0.00% (of total BBEC) 0.00% (of total InvokeEC)
+BOLT-INFO: basic block reordering modified layout of 5 functions (38.46% of profiled, 7.04% of total)
+BOLT-INFO: 0 Functions were reordered by LoopInversionPass
+BOLT-INFO: relaxing branches for compact code model (<128MB)
+BOLT-INFO: starting clustered relaxation pass
+BOLT-INFO: built 1 function fragment cluster(s)
+BOLT-INFO: cluster: 0
+BOLT-INFO:   23 fragment(s)
+BOLT-INFO:   4004 estimated bytes without thunks
+BOLT-INFO:   408 thunk bytes
+BOLT-INFO: relaxed 81 calls with long thunks
+BOLT-INFO: 34 long thunks created
+BOLT-INFO: 47 long thunks reused
+BOLT-INFO: rewritten pac-ret DWARF info in 0 out of 71 functions (0.00%).
+BOLT-INFO: padding code to 0xa00000 to accommodate hot text
+BOLT-INFO: patched build-id (flipped first and last bits)
+BOLT-INFO: setting _end to 0xa00ccc
+BOLT-INFO: setting __hot_start to 0x800000
+BOLT-INFO: setting __hot_end to 0x80089c
+peak_kib=54432

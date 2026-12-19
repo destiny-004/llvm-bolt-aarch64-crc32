@@ -1,0 +1,8 @@
+# started on Sat Dec 19 08:33:20 2026
+
+83674385,,cycles:u,32581730,100.00,,
+192511731,,instructions:u,32581730,100.00,2.30,insn per cycle
+33058572,ns,duration_time,33058572,100.00,,
+48221779,,mem_access:u,32581730,100.00,,
+51261737,,stall_backend:u,32581730,100.00,,
+81664,,l1d_cache_refill:u,32581730,100.00,,

@@ -1,0 +1,48 @@
+# TOTAL: 26
+# PASS:  26
+# SKIP:  0
+# FAIL:  0
+# ERROR: 0
+gzip original exit=0
+# TOTAL: 30
+# PASS:  30
+# SKIP:  0
+# FAIL:  0
+# ERROR: 0
+gzip14 original exit=0
+21
+cksfv original exit=0
+6
+bzip2 original exit=0
+# TOTAL: 26
+# PASS:  26
+# SKIP:  0
+# FAIL:  0
+# ERROR: 0
+gzip off exit=0
+# TOTAL: 30
+# PASS:  30
+# SKIP:  0
+# FAIL:  0
+# ERROR: 0
+gzip14 off exit=0
+21
+cksfv off exit=0
+6
+bzip2 off exit=0
+# TOTAL: 26
+# PASS:  26
+# SKIP:  0
+# FAIL:  0
+# ERROR: 0
+gzip on exit=0
+# TOTAL: 30
+# PASS:  30
+# SKIP:  0
+# FAIL:  0
+# ERROR: 0
+gzip14 on exit=0
+21
+cksfv on exit=0
+6
+bzip2 on exit=0

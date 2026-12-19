@@ -1,0 +1,5 @@
+semantic 0 1 False
+BOLT-INFO: CRC folded byte=0 slice8=1 cpu=1 hits_train=16394 bytes_removed=124 no_profile_functions=12 cold_blocks=57 unsafe_instructions=0 pattern=0 base=0 table=0 live=0 decode=0 pass_ns=12606003
+original byte=256 zero_and_basis=97 alignment=64 lengths_0_256 random=20000 total=36801 digest=0b5d5d0c
+off byte=256 zero_and_basis=97 alignment=64 lengths_0_256 random=20000 total=36801 digest=0b5d5d0c
+on byte=256 zero_and_basis=97 alignment=64 lengths_0_256 random=20000 total=36801 digest=0b5d5d0c

@@ -1,0 +1,22 @@
+cksum
+cksfv
+gzip
+gzip14
+objcopy
+pngcheck
+db_bench
+sqlite
+python
+unzip
+bzip2
+clang-O2
+clang-O3
+clang-Os
+clang-crc
+clang-native
+gcc-O2
+gcc-O3
+gcc-Os
+gcc-crc
+gcc-native
+all comparisons passed

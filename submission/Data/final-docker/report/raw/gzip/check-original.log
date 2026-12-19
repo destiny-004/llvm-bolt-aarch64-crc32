@@ -1,0 +1,44 @@
+make: Entering directory '/output/lab/study/scratch/check.Ac6Xqp/gzip-original/tests'
+make  check-TESTS
+make[1]: Entering directory '/output/lab/study/scratch/check.Ac6Xqp/gzip-original/tests'
+make[2]: Entering directory '/output/lab/study/scratch/check.Ac6Xqp/gzip-original/tests'
+PASS: helin-segv
+PASS: hufts
+PASS: list
+PASS: keep
+PASS: gzip-env
+PASS: memcpy-abuse
+PASS: null-suffix-clobber
+PASS: help-version
+PASS: stdin
+PASS: mixed
+PASS: timestamp
+PASS: two-files
+PASS: trailing-nul
+PASS: unpack-invalid
+PASS: unpack-valid
+PASS: upper-suffix
+PASS: z-suffix
+PASS: zdiff
+PASS: zgrep-f
+PASS: zgrep-abuse
+PASS: zgrep-binary
+PASS: zgrep-context
+PASS: zgrep-signal
+PASS: znew-k
+PASS: reproducible
+PASS: list-big
+============================================================================
+Testsuite summary for gzip 1.12
+============================================================================
+# TOTAL: 26
+# PASS:  26
+# SKIP:  0
+# XFAIL: 0
+# FAIL:  0
+# XPASS: 0
+# ERROR: 0
+============================================================================
+make[2]: Leaving directory '/output/lab/study/scratch/check.Ac6Xqp/gzip-original/tests'
+make[1]: Leaving directory '/output/lab/study/scratch/check.Ac6Xqp/gzip-original/tests'
+make: Leaving directory '/output/lab/study/scratch/check.Ac6Xqp/gzip-original/tests'

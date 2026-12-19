@@ -1,0 +1,32 @@
+[
+  {
+    "stage": "extra-formal",
+    "app": "gzip/4KiB",
+    "round": "11"
+  },
+  {
+    "stage": "extra-formal",
+    "app": "gzip14/16MiB",
+    "round": "23"
+  },
+  {
+    "stage": "extra-formal",
+    "app": "gzip14/sqlite-elf",
+    "round": "4"
+  },
+  {
+    "stage": "extra-repeat",
+    "app": "gzip14/4KiB",
+    "round": "10"
+  },
+  {
+    "stage": "small-repeat",
+    "app": "cksfv/4KiB",
+    "round": "22"
+  },
+  {
+    "stage": "small-repeat",
+    "app": "gzip/4KiB",
+    "round": "51"
+  }
+]
