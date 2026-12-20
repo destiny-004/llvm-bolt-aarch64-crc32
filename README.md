@@ -7,7 +7,7 @@
 在 LLVM BOLT（`51c50a79a272`）中启用 `--aarch64-fold-crc-table` 后，BOLT 会检查热点循环中的只读查找表和寄存器使用情况。满足条件时，BOLT 使用 AArch64 硬件 CRC 指令替换逐字节查表或八路切片计算。该选项默认关闭。
 
 | 交付内容 | 入口 |
-| --- | --- |
+|---|---|
 | 设计文档 | [课程实验报告 PDF](submission/51295903137-郑雅昀-系统优化.pdf) |
 | 代码实现 | [BOLT 补丁及回归用例](submission/Patch/bolt-aarch64-crc.patch) |
 | Docker 镜像 | [正式发布页](https://github.com/destiny-004/llvm-bolt-aarch64-crc32/releases/tag/v1.0.0) 中的 `bolt-crc32-submission.zip`，含主线与补丁版 BOLT、测试负载、输入数据和脚本 |
