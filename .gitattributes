@@ -1,2 +1,3 @@
+# Preserve the original bytes of files covered by the submission checksums.
 * -text
 *.pdf binary
