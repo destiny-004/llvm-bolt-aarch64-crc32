@@ -1,2 +1,3 @@
+# 本地压缩包和 Python 缓存
 *.zip
 __pycache__/
